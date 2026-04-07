@@ -1,0 +1,6 @@
+{
+  "GMAIL_ADDRESS": "udayaziztareqmd@gmail.com",
+  "REPLY_MODE": "send",
+  "LLM_PROVIDER": "openai",
+  "LLM_MODEL": "gpt-4o-mini"
+}

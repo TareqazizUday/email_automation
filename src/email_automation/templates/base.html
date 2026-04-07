@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>{% block title %}Email Automation{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet" />
+  <style>
+    :root{
+      --bg:#0b0b12;
+      --bg2:#0f0f1a;
+      --card:#13131f;
+      --card-h:#191930;
+      --bdr:#1c1c32;
+      --bdr2:#252542;
+      --tx:#e4e4f0;
+      --tx2:#8a8aa5;
+      --txm:#505068;
+
+      --blue:#3b82f6;
+      --blue-l:#60a5fa;
+      --blue-d:#2563eb;
+      --blue-soft: rgba(59,130,246,.08);
+      --blue-glow: rgba(59,130,246,.18);
+
+      --purp:#a855f7;
+      --purp-l:#c084fc;
+      --purp-d:#9333ea;
+      --purp-soft: rgba(168,85,247,.08);
+      --purp-glow: rgba(168,85,247,.18);
+
+      --grn:#10b981;
+      --grn-l:#34d399;
+      --warn:#fbbf24;
+      --red:#f87171;
+      --info:#818cf8;
+
+      --radius:12px;
+      --radius-sm:10px;
+      --shadow: 0 18px 50px rgba(0,0,0,0.45);
+      --font: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-head: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+      /* Back-compat aliases used across templates */
+      --bg0: var(--bg);
+      --bg-spot: var(--bg2);
+      --stroke: var(--bdr);
+      --stroke-strong: var(--bdr2);
+      --text: var(--tx);
+      --muted: var(--tx2);
+      --muted2: var(--txm);
+      --link: var(--blue-l);
+      --link-hover: #93c5fd;
+      --primary: var(--blue);
+      --primary-hover: var(--blue-l);
+      --accent: var(--purp);
+      --accent-dim: var(--purp-soft);
+      --success: var(--grn);
+      --success-bg: rgba(16,185,129,.08);
+      --danger: var(--red);
+      --danger-bg: rgba(248,113,113,.08);
+      --card-inner: var(--bg2);
+    }
+
+    *{ margin:0; padding:0; box-sizing: border-box; }
+    html{ scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce){
+      html{ scroll-behavior: auto; }
+      *, *::before, *::after{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+
+    body{
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--tx);
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1,h2,h3,h4,h5,h6{ font-family: var(--font-head); }
+
+    ::-webkit-scrollbar{ width: 4px; }
+    ::-webkit-scrollbar-track{ background: transparent; }
+    ::-webkit-scrollbar-thumb{ background: var(--bdr2); border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover{ background: var(--txm); }
+
+    /* ── App Shell ── */
+    .shell{ display:flex; flex-direction:column; height:100vh; position:relative; }
+
+    /* Background texture */
+    .shell::before{
+      content:'';
+      position:fixed;
+      inset:0;
+      background:
+        radial-gradient(ellipse 80% 60% at 70% 10%, rgba(59,130,246,.04) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 50% at 20% 90%, rgba(168,85,247,.03) 0%, transparent 60%);
+      pointer-events:none;
+      z-index:0;
+    }
+
+    /* ── Top Nav ── */
+    .topnav{
+      position:relative;
+      z-index:10;
+      display:flex;
+      align-items:center;
+      gap:0;
+      border-bottom:1px solid var(--bdr);
+      background:rgba(11,11,18,.85);
+      backdrop-filter:blur(20px);
+      padding:0 28px;
+      height:52px;
+      flex-shrink:0;
+    }
+    .nav-brand{
+      font-family: var(--font-head);
+      font-size:14.5px;
+      font-weight:700;
+      color:var(--tx);
+      letter-spacing:-.02em;
+      margin-right:32px;
+      display:flex;
+      align-items:center;
+      gap:8px;
+      text-decoration:none;
+    }
+    .nav-brand i{ color: var(--blue); font-size: 13px; }
+    .nav-brand:focus-visible{ outline: 2px solid var(--blue-l); outline-offset: 3px; border-radius: 8px; }
+
+    .nav-link{
+      font-size:12.5px;
+      font-weight:500;
+      color:var(--tx2);
+      padding:15px 16px;
+      cursor:pointer;
+      border-bottom:2px solid transparent;
+      transition:all .2s;
+      position:relative;
+      text-decoration:none;
+    }
+    .nav-link:hover{ color: var(--tx); }
+    .nav-link.active{
+      color:var(--blue-l);
+      border-bottom-color:var(--blue);
+    }
+
+    .nav-link .dot{
+      position:absolute;
+      top:13px;
+      right:6px;
+      width:5px;
+      height:5px;
+      border-radius:50%;
+      background:var(--grn);
+      box-shadow:0 0 6px rgba(16,185,129,.4);
+    }
+
+    /* ── Page Header ── */
+    .pg-head{
+      padding:18px 28px 14px;
+      display:flex;
+      align-items:center;
+      gap:14px;
+      position:relative;
+      z-index:1;
+      flex-shrink:0;
+    }
+    .pg-title{
+      font-family: var(--font-head);
+      font-size:20px;
+      font-weight:700;
+      letter-spacing:-.03em;
+    }
+    .pg-status{
+      display:inline-flex;
+      align-items:center;
+      gap:5px;
+      font-size:11px;
+      font-weight:500;
+      color:var(--grn-l);
+      background:rgba(16,185,129,.07);
+      border:1px solid rgba(16,185,129,.15);
+      padding:3px 10px;
+      border-radius:12px;
+      white-space: nowrap;
+    }
+    .pg-status i{ font-size:6px; }
+
+    /* ── Content Area ── */
+    .content{
+      flex:1;
+      overflow:hidden;
+      padding:0 28px 20px;
+      position:relative;
+      z-index:1;
+    }
+
+    /* Shared UI primitives */
+    .card{
+      background:var(--card);
+      border:1px solid var(--bdr);
+      border-radius:12px;
+      display:flex;
+      flex-direction:column;
+      overflow:hidden;
+    }
+    .card-pad{ padding: 18px 20px; }
+
+    .btn{
+      padding:9px 12px;
+      border:none;
+      border-radius:8px;
+      background:linear-gradient(135deg,var(--blue),var(--blue-d));
+      color:#fff;
+      font-family: var(--font-head);
+      font-size:12.5px;
+      font-weight:600;
+      cursor:pointer;
+      transition: all .3s;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      gap:7px;
+      position:relative;
+      overflow:hidden;
+      text-decoration:none;
+    }
+    .btn:hover{ transform: translateY(-1px); box-shadow: 0 5px 20px var(--blue-glow); }
+    .btn:active{ transform: translateY(0); }
+    .btn[disabled]{ pointer-events:none; opacity:.7; transform:none; box-shadow:none; }
+    .btn-block{ width: 100%; }
+    .btn-purp{ background: linear-gradient(135deg, var(--purp), var(--purp-d)); }
+    .btn-purp:hover{ box-shadow: 0 6px 24px var(--purp-glow); }
+    .btn-ghost{
+      background: transparent;
+      border: 1px solid var(--bdr);
+      color: var(--tx2);
+      font-family: var(--font);
+      font-weight: 600;
+    }
+    .btn-ghost:hover{ background: var(--bg2); border-color: var(--bdr2); color: var(--tx); box-shadow: none; }
+
+    .help{ font-size: 12.5px; color: var(--tx2); line-height: 1.65; }
+    .small{ font-size: 10px; color: var(--txm); }
+
+    .code-inline{ color: var(--blue-l); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; }
+    a{ color: var(--blue-l); text-decoration: none; }
+    a:hover{ color: #93c5fd; text-decoration: underline; }
+    a:focus-visible{ outline: 2px solid var(--blue-l); outline-offset: 2px; border-radius: 4px; }
+  </style>
+
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <div class="shell">
+    <nav class="topnav">
+      <a class="nav-brand" href="/dashboard"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Email Automation</a>
+      <a class="nav-link{% if request.path == '/setup' %} active{% endif %}" href="/setup">Setup</a>
+      <a class="nav-link{% if request.path == '/dashboard' %} active{% endif %}" href="/dashboard">Dashboard</a>
+      <div style="flex:1;"></div>
+      <div class="nav-link" style="cursor: default;">
+        {% if connected is defined and connected %}
+          Connected <span class="dot" aria-hidden="true"></span>
+        {% else %}
+          Not connected
+        {% endif %}
+      </div>
+    </nav>
+
+    <div class="pg-head" id="pgHead">
+      {% block page_header %}
+        <h1 class="pg-title" id="pgTitle">Email Automation</h1>
+      {% endblock %}
+    </div>
+
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

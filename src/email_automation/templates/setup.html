@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}Connect Gmail · Email Automation{% endblock %}
+
+{% block page_header %}
+  <h1 class="pg-title" id="pgTitle">Setup</h1>
+{% endblock %}
+
+{% block head_extra %}
+  <style>
+    .setup-wrap{display:flex;justify-content:center;align-items:flex-start;height:100%;overflow-y:auto;padding:34px 0 28px}
+    .setup-card{
+      background:linear-gradient(180deg, rgba(19,19,31,0.96) 0%, rgba(19,19,31,0.92) 100%);
+      border:1px solid var(--bdr);
+      border-radius:12px;
+      padding:28px;
+      width:100%;
+      max-width:520px;
+      position:relative;
+      overflow:hidden;
+      animation:vIn .3s ease;
+      box-shadow: 0 18px 60px rgba(0,0,0,.55);
+    }
+    .setup-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--purp-d),var(--purp),var(--purp-d))}
+    @keyframes vIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+    .s-title{font-family:var(--font-head);font-size:20px;font-weight:700;margin-bottom:5px;letter-spacing:-.02em}
+    .s-desc{font-size:12.5px;color:var(--tx2);margin-bottom:18px;line-height:1.65}
+    .fg{margin-bottom:18px}
+    .fl{display:block;font-size:10.5px;font-weight:600;color:var(--tx2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em}
+    .fi{width:100%;padding:9px 12px;background:var(--bg2);border:1px solid var(--bdr);border-radius:8px;color:var(--tx);font-family:var(--font);font-size:12.5px;transition:all .2s;outline:none}
+    .fi:focus{border-color:var(--purp);box-shadow:0 0 0 2px var(--purp-soft)}
+    .fi::placeholder{color:var(--txm)}
+    .fu{border:2px dashed var(--bdr2);border-radius:10px;padding:22px;text-align:center;cursor:pointer;transition:all .3s;background:rgba(15,15,26,0.88)}
+    .fu:hover{border-color:var(--purp);background:var(--purp-soft)}
+    .fu.over{border-color:var(--purp);background:var(--purp-soft);transform:scale(1.005)}
+    .fu i{font-size:22px;color:var(--txm);margin-bottom:6px;display:block}
+    .fu p{font-size:11.5px;color:var(--tx2)}
+    .fu p span{color:var(--purp-l);font-weight:600}
+    .fu .ht{font-size:9.5px;color:var(--txm);margin-top:4px}
+    .fu.ok{border-color:var(--purp);border-style:solid}
+    .fu.ok i{color:var(--purp)}
+    .oauth-box{margin-top:18px;padding:14px;background:rgba(15,15,26,0.9);border:1px solid var(--bdr);border-radius:10px}
+    .oauth-h{font-size:11.5px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+    .oauth-h i{color:var(--warn);font-size:12px}
+    .oauth-txt{font-size:11px;color:var(--tx2);line-height:1.7}
+    .url-box{margin-top:8px;padding:7px 10px;background:rgba(11,11,18,0.92);border:1px solid var(--bdr);border-radius:7px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .url-txt{font-family:var(--font-head), ui-monospace, SFMono-Regular, Menlo, monospace;font-size:10px;color:var(--txm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .cp-btn{background:none;border:none;color:var(--txm);cursor:pointer;padding:3px;transition:color .2s;flex-shrink:0;font-size:12px}
+    .cp-btn:hover{color:var(--purp)}
+    .disc-btn{margin-top:12px;border-color:rgba(248,113,113,.25);color:rgba(248,113,113,.95)}
+    .disc-btn:hover{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.06);color:#ffd1d1}
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="setup-wrap">
+    <div class="setup-card">
+      <h2 class="s-title">Gmail Connect</h2>
+      <p class="s-desc">Connect your Gmail account to enable automated email processing. Your credentials are used only for this automation.</p>
+
+      {% if connected %}
+        <div class="oauth-box" style="border-color: rgba(16,185,129,.18);">
+          <div class="oauth-h"><i class="fa-solid fa-link" aria-hidden="true" style="color: var(--grn-l);"></i> Connected</div>
+          <p class="oauth-txt" style="margin:0;">OAuth token found on server. Open <a href="/dashboard">Dashboard</a>.</p>
+        </div>
+        <button class="btn btn-ghost btn-block disc-btn" type="button" onclick="disconnectGmail()">
+          <i class="fa-solid fa-link-slash" aria-hidden="true"></i> Disconnect
+        </button>
+      {% else %}
+        <form method="POST" action="/api/setup/credentials" enctype="multipart/form-data">
+          <div class="fg">
+            <label class="fl" for="gmail_address">Email Address</label>
+            <input class="fi" type="email" id="gmail_address" name="gmail_address" value="{{ gmail_address or '' }}" placeholder="your@email.com" autocomplete="email" required>
+          </div>
+
+          <div class="fg">
+            <label class="fl" for="client_secret">Client Secret File</label>
+            <div class="fu" id="fUp" onclick="document.getElementById('client_secret').click()">
+              <i class="fa-solid fa-cloud-arrow-up" id="fIco" aria-hidden="true"></i>
+              <p id="fTxt">Drag &amp; drop your <span>credentials.json</span> here</p>
+              <div class="ht" id="fHt">or click to browse — JSON files only</div>
+            </div>
+            <input type="file" id="client_secret" name="client_secret" accept="application/json" style="display:none" required>
+          </div>
+
+          {% if oauth_error %}
+            <div class="oauth-box" style="border-color: rgba(248,113,113,.18);">
+              <div class="oauth-h"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true" style="color: var(--red);"></i> Google OAuth did not finish</div>
+              <p class="oauth-txt" style="margin:0;"><span class="code-inline" style="word-break:break-all;">{{ oauth_error }}</span></p>
+            </div>
+          {% endif %}
+
+          <div class="oauth-box">
+            <div class="oauth-h"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> OAuth Configuration</div>
+            <p class="oauth-txt">OAuth client type must be <strong>Web application</strong>. Add this redirect URI exactly in Google Cloud Console:</p>
+            <div class="url-box" role="group" aria-label="Redirect URI">
+              <span class="url-txt" id="redirTxt">{{ oauth_redirect_uri }}</span>
+              <button class="cp-btn" type="button" onclick="cpRedirect()" title="Copy"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
+            </div>
+          </div>
+
+          <button class="btn btn-purp btn-block" type="submit"><i class="fa-brands fa-google" aria-hidden="true"></i> Connect Gmail</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const fu = document.getElementById('fUp');
+      const fi = document.getElementById('client_secret');
+      if(!fu || !fi) return;
+
+      function setFileName(name){
+        fu.classList.add('ok');
+        const ico = document.getElementById('fIco'); if(ico) ico.className = 'fa-solid fa-file-circle-check';
+        const txt = document.getElementById('fTxt'); if(txt) txt.innerHTML = '<span>' + name + '</span> selected';
+        const ht = document.getElementById('fHt'); if(ht) ht.textContent = 'Click to change';
+      }
+
+      fi.addEventListener('change', () => {
+        if(fi.files && fi.files[0]) setFileName(fi.files[0].name);
+      });
+      fu.addEventListener('dragover', (e) => { e.preventDefault(); fu.classList.add('over'); });
+      fu.addEventListener('dragleave', () => fu.classList.remove('over'));
+      fu.addEventListener('drop', (e) => {
+        e.preventDefault();
+        fu.classList.remove('over');
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if(!f) return;
+        if(!f.name.toLowerCase().endsWith('.json')) return;
+        fi.files = e.dataTransfer.files;
+        setFileName(f.name);
+      });
+    })();
+
+    function cpRedirect(){
+      const t = document.getElementById('redirTxt')?.textContent || '';
+      if(!t) return;
+      navigator.clipboard?.writeText(t);
+    }
+
+    async function disconnectGmail(){
+      if(!confirm('Disconnect Gmail from this app?')) return;
+      const res = await fetch('/api/gmail/disconnect', { method: 'POST' });
+      const j = await res.json().catch(() => ({}));
+      if(!res.ok || !j.ok){
+        alert(j.error || 'Failed to disconnect');
+        return;
+      }
+      location.reload();
+    }
+  </script>
+{% endblock %}

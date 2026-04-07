@@ -1,0 +1,20 @@
+.env
+client_secret.json
+
+# Runtime data
+data/token.json
+data/state.db
+data/state.db-*
+data/*.db
+data/*.db-*
+data/*.sqlite
+data/*.sqlite-*
+
+# Python artifacts
+__pycache__/
+*.pyc
+
+# Virtualenv / tooling
+.venv/
+.pytest_cache/
+.cursor/
