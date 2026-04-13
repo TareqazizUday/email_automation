@@ -4,6 +4,8 @@ import base64
 import html
 import re
 from email.header import decode_header
+from email.message import EmailMessage
+from email import message_from_bytes
 from email.utils import parseaddr
 from typing import Any, Optional
 
@@ -103,4 +105,53 @@ def extract_from_address(from_header: Optional[str]) -> Optional[str]:
         return None
     _, addr = parseaddr(from_header)
     return addr or None
+
+
+def extract_body_text_from_rfc822_bytes(raw: bytes) -> str:
+    """Plain/HTML body from a full RFC822 message (IMAP FETCH RFC822)."""
+    msg = message_from_bytes(raw)
+    return extract_body_text_from_email_message(msg)
+
+
+def extract_body_text_from_email_message(msg: EmailMessage) -> str:
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
+
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = part.get_content_type()
+            if part.get_content_maintype() == "multipart":
+                continue
+            if ctype == "text/plain":
+                try:
+                    raw = part.get_payload(decode=True)
+                    if raw:
+                        plain_parts.append(raw.decode(part.get_content_charset() or "utf-8", errors="replace"))
+                except Exception:
+                    pass
+            elif ctype == "text/html":
+                try:
+                    raw = part.get_payload(decode=True)
+                    if raw:
+                        html_parts.append(raw.decode(part.get_content_charset() or "utf-8", errors="replace"))
+                except Exception:
+                    pass
+    else:
+        ctype = msg.get_content_type()
+        try:
+            raw = msg.get_payload(decode=True)
+            if raw:
+                text = raw.decode(msg.get_content_charset() or "utf-8", errors="replace")
+                if ctype == "text/html":
+                    html_parts.append(text)
+                else:
+                    plain_parts.append(text)
+        except Exception:
+            pass
+
+    if plain_parts:
+        return "\n".join(p.strip() for p in plain_parts if p.strip())
+    if html_parts:
+        return "\n".join(html_to_text(h) for h in html_parts if h.strip())
+    return ""
 

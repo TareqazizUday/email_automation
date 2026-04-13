@@ -266,11 +266,12 @@ def compose_reply_email(
         raise ValueError("Missing inbound sender email address; cannot reply.")
 
     msg = EmailMessage()
-    msg["From"] = settings.GMAIL_ADDRESS
+    msg["From"] = settings.outbound_from_email()
     msg["To"] = to_addr
     msg["Subject"] = reply_subject
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=settings.GMAIL_ADDRESS.split("@")[-1] if "@" in settings.GMAIL_ADDRESS else None)
+    from_addr = settings.outbound_from_email()
+    msg["Message-ID"] = make_msgid(domain=from_addr.split("@")[-1] if "@" in from_addr else None)
 
     if settings.REPLY_MODE != "draft":
         # For threading: use original RFC Message-ID when available.

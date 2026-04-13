@@ -12,3 +12,11 @@ google-api-python-client>=2.145.0
 google-auth>=2.35.0
 google-auth-oauthlib>=1.2.1
 google-auth-httplib2>=0.2.0
+
+# Knowledge base ingestion + vector search (self-hosted)
+psycopg[binary]>=3.2.6
+beautifulsoup4>=4.12.3
+playwright>=1.54.0
+
+# Calendar booking
+dateparser>=1.2.1

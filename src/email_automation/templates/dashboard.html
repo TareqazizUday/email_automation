@@ -4,7 +4,7 @@
 
 {% block page_header %}
   <h1 class="pg-title" id="pgTitle">Dashboard</h1>
-  <div class="pg-status" id="pgStatus"><i class="fa-solid fa-circle" aria-hidden="true"></i> Connected to Gmail</div>
+  <div class="pg-status" id="pgStatus"><i class="fa-solid fa-circle" aria-hidden="true"></i> Checking connection…</div>
 {% endblock %}
 
 {% block head_extra %}
@@ -107,7 +107,7 @@
       </div>
       <div id="messages-title" style="display:none;">Messages</div>
       <div class="msg-list" id="threadList" role="listbox" aria-labelledby="messages-title"></div>
-      <div class="small" id="inboxListHint" style="padding:10px 14px; border-top: 1px solid var(--bdr);">{% if connected %}Loading…{% else %}Connect Gmail to see threads.{% endif %}</div>
+      <div class="small" id="inboxListHint" style="padding:10px 14px; border-top: 1px solid var(--bdr);">{% if inbox_ready %}Loading…{% else %}Connect Gmail OAuth or save SMTP+IMAP on Setup to load messages.{% endif %}</div>
     </div>
 
     <!-- Reading Pane -->
@@ -265,9 +265,14 @@
           );
         }).join('');
         info.textContent = String(activeCount);
-        if(hint) hint.textContent = 'These need a decision before sending.';
+        if(hint){
+          hint.textContent = activeCount > 0
+            ? 'These need a decision before sending.'
+            : 'No approval needed. Below is recent activity (sent / queued / ignored).';
+        }
         const qc = document.getElementById('qCnt'); if(qc) qc.textContent = String(activeCount);
-        const pi = document.getElementById('pInfo'); if(pi) pi.textContent = activeCount + ' items in queue';
+        const pi = document.getElementById('pInfo');
+        if(pi) pi.textContent = activeCount > 0 ? (activeCount + ' items in queue') : ('0 pending · ' + items.length + ' recent');
       }catch(e){
         info.textContent = 'Could not load';
         if(hint) hint.textContent = 'Network error. Try again.';
@@ -298,10 +303,20 @@
           return;
         }
 
-        const connected = !!j.connected;
-        if(connected){
+        const gmailConnected = !!j.gmail_connected;
+        const imapConnected = !!j.imap_connected;
+        const anyConnected = !!j.connected;
+        if(anyConnected){
           badge.textContent = 'Connected';
-          if(pg) pg.style.display = '';
+          if(pg){
+            pg.style.display = '';
+            var pgLine = gmailConnected
+              ? 'Connected to Gmail'
+              : (imapConnected
+                ? 'Mailbox (IMAP)'
+                : (j.smtp_last_test_ok && j.send_transport === 'smtp' ? 'SMTP verified' : 'Connected'));
+            pg.innerHTML = '<i class="fa-solid fa-circle" aria-hidden="true"></i> ' + pgLine;
+          }
         }else{
           badge.textContent = 'Not connected';
           if(pg) pg.style.display = 'none';
@@ -309,9 +324,18 @@
 
         const tokenErr = j.token_error ? (' ' + j.token_error) : '';
         const base = j.has_token ? 'Signed in with Google.' : 'Not signed in — add Gmail on the Connect page.';
-        if(hint) hint.textContent = (base + tokenErr).trim();
+        if(hint){
+          if(imapConnected && !gmailConnected){
+            hint.textContent = 'Reading inbox via IMAP (same mailbox as SMTP).';
+          }else{
+            hint.textContent = (base + tokenErr).trim();
+          }
+        }
 
-        setEnabled(document.getElementById('btnRunNow'), connected);
+        setEnabled(document.getElementById('btnRunNow'), !!j.poll_ready);
+        if(typeof window.refreshNavConnectionStatus === 'function'){
+          window.refreshNavConnectionStatus(j);
+        }
       }catch(e){
         const badge = document.getElementById('gmailConnectedBadge');
         if(badge){
@@ -510,13 +534,13 @@
     setInterval(() => { refreshStatus(); refreshGmailConnection(); refreshPending(); }, 8000);
 
     maybeScrollFromView();
-    {% if connected %}
+    {% if inbox_ready %}
       loadInbox();
       // Auto-refresh inbox without page reload.
       setInterval(() => { loadInbox(); }, 120000);
     {% else %}
       const inh = document.getElementById('inboxListHint');
-      if(inh) inh.textContent = 'Connect Gmail to load threads.';
+      if(inh) inh.textContent = 'Connect Gmail or configure IMAP (Setup) to load messages.';
     {% endif %}
   </script>
 {% endblock %}

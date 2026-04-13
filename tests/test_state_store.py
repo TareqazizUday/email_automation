@@ -1,6 +1,13 @@
+import sys
+from pathlib import Path
 import os
 import tempfile
 import unittest
+
+# Ensure `src/` is importable when running tests directly.
+_ROOT = Path(__file__).resolve().parents[1]
+_SRC = _ROOT / "src"
+sys.path.insert(0, str(_SRC))
 
 from email_automation.state_store import StateStore
 

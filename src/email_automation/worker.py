@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
 
 from .email_types import InboundEmail
 from .gmail_client import GmailClient, compose_reply_email
 from .llm_agent import generate_reply
+from .kb.store import VectorStore
+from .kb.retriever import retrieve_for_email
 from .relevance import is_website_related
 from .safety import evaluate_safety
 from .settings import Settings
 from .state_store import StateStore
+from .smtp_client import SMTPClient
+from .imap_mailbox import ImapMailbox, imap_inbox_ready
 
 
 logger = logging.getLogger("email_automation.worker")
@@ -53,8 +56,37 @@ def poll_once(*, settings: Settings, state_store: StateStore, gmail_client: Gmai
     mid = recent_unprocessed
     try:
         inbound: InboundEmail = gmail_client.get_message(mid)
-        _, breakdown = is_website_related(inbound, settings)
+        is_rel, breakdown = is_website_related(inbound, settings)
+        if not is_rel:
+            # Not our service/topic: mark and move on (avoid re-processing forever).
+            ignored += 1
+            state_store.mark_processed(
+                message_id=mid,
+                action="ignored",
+                from_email=inbound.from_email,
+                subject=inbound.subject,
+                reply_subject=None,
+                reply_message_id=None,
+            )
+            gmail_client.mark_as_read(gmail_message_id=mid)
+            return PollResult(scanned=scanned, relevant=0, sent=0, drafts=0, ignored=ignored, queued=0)
         relevant += 1
+
+        # RAG retrieval: optional. If VECTOR_DB_DSN is not configured, continue without KB.
+        try:
+            if (settings.VECTOR_DB_DSN or "").strip():
+                vs = VectorStore(settings=settings)
+                rr = retrieve_for_email(
+                    settings=settings,
+                    vector_store=vs,
+                    subject=inbound.subject,
+                    body_text=inbound.body_text,
+                    top_k=6,
+                )
+                breakdown["kb_context"] = rr.as_prompt_context()
+        except Exception:
+            # Best-effort: do not break replies if vector DB is not ready.
+            pass
 
         reply = generate_reply(settings=settings, inbound=inbound, relevance_breakdown=breakdown)
         safety = evaluate_safety(
@@ -79,20 +111,26 @@ def poll_once(*, settings: Settings, state_store: StateStore, gmail_client: Gmai
         did_draft = False
 
         if safety.perform_send:
-            gmail_client.send_message_raw(
-                raw_email_b64url=raw_b64url,
-                thread_id=inbound.gmail_thread_id,
-            )
+            if settings.SEND_TRANSPORT == "smtp":
+                SMTPClient(settings=settings).send(msg=message_obj)
+            else:
+                gmail_client.send_message_raw(
+                    raw_email_b64url=raw_b64url,
+                    thread_id=inbound.gmail_thread_id,
+                )
             did_send = True
             sent += 1
 
         if safety.perform_draft:
-            gmail_client.create_draft_raw(
-                raw_email_b64url=raw_b64url,
-                thread_id=inbound.gmail_thread_id,
-            )
-            did_draft = True
-            drafts += 1
+            try:
+                gmail_client.create_draft_raw(
+                    raw_email_b64url=raw_b64url,
+                    thread_id=inbound.gmail_thread_id,
+                )
+                did_draft = True
+                drafts += 1
+            except Exception:
+                logger.warning("Gmail draft skipped (Gmail API unavailable or error).")
 
         # Mark processed with best matching action.
         if did_send:
@@ -118,6 +156,117 @@ def poll_once(*, settings: Settings, state_store: StateStore, gmail_client: Gmai
         logger.exception("Failed to process message %s: %s", mid, e)
         # Keep unread on failure so it can be retried.
         pass
+
+    return PollResult(
+        scanned=scanned,
+        relevant=relevant,
+        sent=sent,
+        drafts=drafts,
+        ignored=ignored,
+        queued=queued,
+    )
+
+
+def poll_once_imap(*, settings: Settings, state_store: StateStore) -> PollResult:
+    """
+    Same automation as `poll_once`, but inbound mail is read via IMAP (UNSEEN) and
+    replies go out via SMTP. No Gmail API — drafts are not created.
+    """
+    if not imap_inbox_ready(settings):
+        return PollResult(scanned=0, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
+
+    mb = ImapMailbox(settings=settings)
+    uids = mb.list_unseen_uids(max_ids=settings.GMAIL_MAX_MESSAGES_PER_POLL)
+    scanned = len(uids)
+    recent_unprocessed = next((str(u) for u in uids if not state_store.has_processed(str(u))), None)
+    if recent_unprocessed is None:
+        return PollResult(scanned=scanned, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
+
+    uid = int(recent_unprocessed)
+    mid = str(uid)
+    relevant = 0
+    sent = 0
+    drafts = 0
+    ignored = 0
+    queued = 0
+
+    try:
+        inbound: InboundEmail = mb.inbound_email_from_uid(uid)
+        is_rel, breakdown = is_website_related(inbound, settings)
+        if not is_rel:
+            ignored += 1
+            state_store.mark_processed(
+                message_id=mid,
+                action="ignored",
+                from_email=inbound.from_email,
+                subject=inbound.subject,
+                reply_subject=None,
+                reply_message_id=None,
+            )
+            mb.mark_seen(uid=uid)
+            return PollResult(scanned=scanned, relevant=0, sent=0, drafts=0, ignored=ignored, queued=0)
+        relevant += 1
+
+        try:
+            if (settings.VECTOR_DB_DSN or "").strip():
+                vs = VectorStore(settings=settings)
+                rr = retrieve_for_email(
+                    settings=settings,
+                    vector_store=vs,
+                    subject=inbound.subject,
+                    body_text=inbound.body_text,
+                    top_k=6,
+                )
+                breakdown["kb_context"] = rr.as_prompt_context()
+        except Exception:
+            pass
+
+        reply = generate_reply(settings=settings, inbound=inbound, relevance_breakdown=breakdown)
+        safety = evaluate_safety(
+            settings=settings,
+            state_store=state_store,
+            inbound=inbound,
+            reply=reply,
+            message_key=mid,
+        )
+        if safety.queued:
+            queued += 1
+
+        message_obj, _raw_b64 = compose_reply_email(
+            settings=settings,
+            inbound=inbound,
+            reply_subject=reply.reply_subject,
+            reply_body=reply.reply_body,
+        )
+
+        did_send = False
+        if safety.perform_send:
+            SMTPClient(settings=settings).send(msg=message_obj)
+            did_send = True
+            sent += 1
+
+        if safety.perform_draft:
+            logger.info("Draft mode requires Gmail API; skipped on IMAP+SMTP path.")
+
+        if did_send:
+            action = "send"
+        elif safety.queued:
+            action = "queued"
+        else:
+            action = "ignored"
+
+        state_store.mark_processed(
+            message_id=mid,
+            action=action,
+            from_email=inbound.from_email,
+            subject=inbound.subject,
+            reply_subject=reply.reply_subject,
+            reply_message_id=message_obj.get("Message-ID"),
+        )
+        mb.mark_seen(uid=uid)
+
+    except Exception as e:
+        logger.exception("Failed to process IMAP message %s: %s", mid, e)
 
     return PollResult(
         scanned=scanned,

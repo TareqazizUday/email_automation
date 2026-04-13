@@ -4,9 +4,23 @@ import logging
 import os
 import sys
 import time
+from typing import Any
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from pydantic import ValidationError
+
+
+# Empty strings in app_config.json must not wipe SecretStr values loaded from .env
+# (Setup clears the password field in the browser; later saves used to persist "").
+_CONFIG_SECRET_KEYS = frozenset({"SMTP_PASSWORD", "IMAP_PASSWORD", "LLM_API_KEY"})
+
+
+def _strip_empty_secret_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
+    out = dict(overrides)
+    for k in _CONFIG_SECRET_KEYS:
+        if k in out and (out[k] is None or (isinstance(out[k], str) and not str(out[k]).strip())):
+            del out[k]
+    return out
 
 
 def main() -> None:
@@ -20,7 +34,9 @@ def main() -> None:
     from email_automation.settings import Settings
     from email_automation.config_store import ConfigStore
     from email_automation.state_store import StateStore
-    from email_automation.worker import PollResult, poll_once
+    from email_automation.gmail_auth import gmail_oauth_ready
+    from email_automation.imap_mailbox import imap_inbox_ready
+    from email_automation.worker import PollResult, poll_once, poll_once_imap
 
     logging.basicConfig(
         level=logging.INFO,
@@ -34,9 +50,10 @@ def main() -> None:
 
     settings_field_names = set(Settings.model_fields.keys())
     log = logging.getLogger("email_automation")
+    _warned_smtp_without_inbox = False
 
     def get_effective_settings() -> Settings:
-        overrides = config_store.load()
+        overrides = _strip_empty_secret_overrides(config_store.load())
         filtered = {k: v for k, v in overrides.items() if k in settings_field_names}
         # Important: `model_copy(update=...)` does NOT validate/convert types.
         # If config_store has plain strings for SecretStr fields, later
@@ -52,18 +69,41 @@ def main() -> None:
 
     def trigger_poll_fn():
         # If user didn't provide credentials/config yet, keep the server running
-        # but don't start Gmail worker actions.
+        # but don't start worker actions.
         effective = get_effective_settings()
-
-        if not effective.GMAIL_ADDRESS.strip():
-            return PollResult(scanned=0, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
-        if not os.path.exists(effective.GOOGLE_CLIENT_SECRET_FILE):
-            return PollResult(scanned=0, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
-        if not os.path.exists(effective.GOOGLE_TOKEN_FILE):
+        out_from = (effective.outbound_from_email() or "").strip()
+        if not out_from:
             return PollResult(scanned=0, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
 
-        gmail_client = GmailClient(settings=effective)
-        return poll_once(settings=effective, state_store=state_store, gmail_client=gmail_client)
+        # 1) SMTP + IMAP path (provider mailbox; matches dashboard when SEND_TRANSPORT=smtp).
+        if effective.SEND_TRANSPORT == "smtp" and imap_inbox_ready(effective):
+            try:
+                return poll_once_imap(settings=effective, state_store=state_store)
+            except Exception as e:
+                log.warning("IMAP poll failed: %s", e)
+
+        # 2) Gmail API path (read Gmail; send uses SEND_TRANSPORT in poll_once).
+        nonlocal _warned_smtp_without_inbox
+        if (
+            effective.SEND_TRANSPORT == "smtp"
+            and not imap_inbox_ready(effective)
+            and not ((effective.GMAIL_ADDRESS or "").strip() and gmail_oauth_ready(effective))
+            and not _warned_smtp_without_inbox
+        ):
+            _warned_smtp_without_inbox = True
+            log.warning(
+                "SEND_TRANSPORT=smtp but no usable inbox: configure IMAP (host + user + password, "
+                "same as SMTP) or connect Gmail OAuth. Worker cannot read mail until one of these works."
+            )
+
+        if (effective.GMAIL_ADDRESS or "").strip() and gmail_oauth_ready(effective):
+            try:
+                gmail_client = GmailClient(settings=effective)
+                return poll_once(settings=effective, state_store=state_store, gmail_client=gmail_client)
+            except Exception as e:
+                log.warning("Gmail poll failed: %s", e)
+
+        return PollResult(scanned=0, relevant=0, sent=0, drafts=0, ignored=0, queued=0)
 
     # Optional one-shot mode.
     if settings.WORKER_ONCE:
@@ -108,7 +148,7 @@ def main() -> None:
         scheduled_job,
         trigger="interval",
         seconds=max(15, settings.IMAP_POLL_SECONDS),
-        id="gmail_poll_job",
+        id="mail_poll_job",
         max_instances=1,
         replace_existing=True,
     )

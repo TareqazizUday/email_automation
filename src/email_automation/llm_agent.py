@@ -17,6 +17,9 @@ class ReplyDraft:
     reply_subject: str
     reply_body: str
     risk_flags: list[str]
+    confidence: float = 0.0
+    meeting_intent: bool = False
+    needs_clarification: bool = False
 
 
 _BENGALI_CHAR_RE = re.compile(r"[\u0980-\u09FF]")
@@ -84,11 +87,13 @@ def generate_reply(*, settings: Settings, inbound: InboundEmail, relevance_break
     lang = detect_language(inbound.body_text)
     language_text = "বাংলা" if lang == "bn" else "English"
 
+    kb_context = relevance_breakdown.get("kb_context") or ""
     system_prompt = (
         "You write helpful email replies on behalf of the user. "
-        "Output ONLY valid JSON with keys reply_subject, reply_body, risk_flags. "
+        "Output ONLY valid JSON with keys reply_subject, reply_body, risk_flags, confidence, meeting_intent, needs_clarification. "
         "Do not wrap in markdown. Keep reply_body <= 900 characters. "
         "Do not invent URLs, phone numbers, or policies. If unclear, ask a question. "
+        "Ground your answer in the provided KnowledgeBase context when available. "
         f"Language must be {language_text}."
     )
 
@@ -97,6 +102,7 @@ def generate_reply(*, settings: Settings, inbound: InboundEmail, relevance_break
         f"From: {inbound.from_email or ''}\n"
         f"Subject: {inbound.subject}\n"
         f"RelevantSignals: {json.dumps(relevance_breakdown, ensure_ascii=False)}\n\n"
+        f"KnowledgeBase:\n{kb_context}\n\n"
         f"EmailBody:\n{(inbound.body_text or '')[:6000]}\n\n"
         "Return JSON only."
     )
@@ -109,9 +115,22 @@ def generate_reply(*, settings: Settings, inbound: InboundEmail, relevance_break
     reply_subject = str(data.get("reply_subject") or "").strip()
     reply_body = str(data.get("reply_body") or "").strip()
     risk_flags = list(data.get("risk_flags") or [])
+    try:
+        confidence = float(data.get("confidence") or 0.0)
+    except Exception:
+        confidence = 0.0
+    meeting_intent = bool(data.get("meeting_intent") or False)
+    needs_clarification = bool(data.get("needs_clarification") or False)
 
     if not reply_subject or not reply_body:
         raise ValueError("LLM returned empty reply_subject or reply_body")
 
-    return ReplyDraft(reply_subject=reply_subject, reply_body=reply_body, risk_flags=risk_flags)
+    return ReplyDraft(
+        reply_subject=reply_subject,
+        reply_body=reply_body,
+        risk_flags=risk_flags,
+        confidence=confidence,
+        meeting_intent=meeting_intent,
+        needs_clarification=needs_clarification,
+    )
 

@@ -264,7 +264,7 @@
       <a class="nav-link{% if request.path == '/setup' %} active{% endif %}" href="/setup">Setup</a>
       <a class="nav-link{% if request.path == '/dashboard' %} active{% endif %}" href="/dashboard">Dashboard</a>
       <div style="flex:1;"></div>
-      <div class="nav-link" style="cursor: default;">
+      <div id="navConnStatus" class="nav-link" style="cursor: default;" title="">
         {% if connected is defined and connected %}
           Connected <span class="dot" aria-hidden="true"></span>
         {% else %}
@@ -283,5 +283,40 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+  <script>
+    window.refreshNavConnectionStatus = function (prefetched) {
+      var el = document.getElementById("navConnStatus");
+      if (!el) return Promise.resolve();
+      function applyNav(j) {
+        if (!j || !j.ok) return;
+        if (j.connected) {
+          var st = j.send_transport || "";
+          var hint =
+            j.gmail_connected
+              ? "Gmail OAuth"
+              : j.imap_connected
+                ? "SMTP + IMAP mailbox"
+                : j.smtp_last_test_ok && st === "smtp"
+                  ? "SMTP verified (outgoing)"
+                  : "Connected";
+          el.title = hint;
+          el.innerHTML =
+            "Connected <span class=\"dot\" aria-hidden=\"true\"></span>";
+        } else {
+          el.title = "";
+          el.textContent = "Not connected";
+        }
+      }
+      if (prefetched && prefetched.ok) {
+        applyNav(prefetched);
+        return Promise.resolve();
+      }
+      return fetch("/api/gmail/connection-status")
+        .then(function (r) { return r.json(); })
+        .then(applyNav)
+        .catch(function () {});
+    };
+    window.refreshNavConnectionStatus();
+  </script>
 </body>
 </html>

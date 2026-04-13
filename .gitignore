@@ -3,6 +3,7 @@ client_secret.json
 
 # Runtime data
 data/token.json
+data/app_config.json
 data/state.db
 data/state.db-*
 data/*.db

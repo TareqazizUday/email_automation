@@ -136,34 +136,6 @@ class StateStore:
             )
             self._conn.commit()
 
-    def list_pending_items(self, limit: int = 50) -> list[dict]:
-        with self._lock:
-            cur = self._conn.execute(
-                """
-                SELECT id, created_at, message_id, from_email, subject, reply_subject, reply_body_snippet, flags_json, reason
-                FROM pending_items
-                ORDER BY created_at DESC
-                LIMIT ?
-                """,
-                (limit,),
-            )
-            rows = cur.fetchall()
-            return [
-                {
-                    "id": r[0],
-                    "created_at": r[1],
-                    "message_id": r[2],
-                    "from_email": r[3],
-                    "subject": r[4],
-                    "reply_subject": r[5],
-                    "reply_body_snippet": r[6],
-                    "flags_json": r[7],
-                    "reason": r[8],
-                    "status": "pending",
-                }
-                for r in rows
-            ]
-
     def list_queue_items(self, limit: int = 50) -> list[dict[str, Any]]:
         """
         Unified items for the Dashboard queue:
